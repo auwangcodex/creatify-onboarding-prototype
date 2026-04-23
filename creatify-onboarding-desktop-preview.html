@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Creatify Onboarding Prototype - Desktop</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body, #root { width: 100%; height: 100%; overflow: hidden; }
+    body { background: #0d0d0d; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+function CreatifyOnboarding() {
+  const [currentScreen, setCurrentScreen] = useState('survey');
+  const [surveyAnswers, setSurveyAnswers] = useState({ role: '', experience: '', intent: '' });
+  const [chatMessages, setChatMessages] = useState([]);
+  const [productUrl, setProductUrl] = useState('');
+  const [canvasItems, setCanvasItems] = useState([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeNav, setActiveNav] = useState('home');
+  const [showTour, setShowTour] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [chatStep, setChatStep] = useState(0); // 0=awaiting URL, 1=product analyzed, 2=template pick, 3=creative brief, 4=video settings, 5=generating, 6=done
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [creativeBrief, setCreativeBrief] = useState({ sellingPoints: '', targetAudience: '', scriptPref: 'ai' });
+  const [videoSettings, setVideoSettings] = useState({ aspectRatio: '9:16', duration: '15s', avatar: 'professional' });
+  const chatEndRef = useRef(null);
+  const heroCardsRef = useRef(null);
+  const toolGridRef = useRef(null);
+  const analyzeGridRef = useRef(null);
+  const templateSectionRef = useRef(null);
+  const homeContentRef = useRef(null);
+  const [spotlightRect, setSpotlightRect] = useState(null);
+  const [activeTool, setActiveTool] = useState('select');
+  const [selectedCanvasItem, setSelectedCanvasItem] = useState(null);
+  const [dragState, setDragState] = useState(null); // {id, offsetX, offsetY}
+  const [itemPositions, setItemPositions] = useState({}); // {id: {x, y}}
+  const [avatarScript, setAvatarScript] = useState('');
+  const [avatarTab, setAvatarTab] = useState('script');
+  const [avatarGenerating, setAvatarGenerating] = useState(false);
+  const [avatarDone, setAvatarDone] = useState(false);
+
+  useEffect(() => {
+    if (chatEndRef.current) chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages, chatStep]);
+
+  useEffect(() => {
+    if (!showTour) { setSpotlightRect(null); return; }
+    const refs = [heroCardsRef, toolGridRef, analyzeGridRef, templateSectionRef];
+    if (tourStep >= 4) { setSpotlightRect(null); return; } // Step 5: no spotlight
+    const ref = refs[tourStep];
+    if (ref && ref.current) {
+      const el = ref.current;
+      // Scroll element into view first
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => {
+        const rect = el.getBoundingClientRect();
+        setSpotlightRect({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
+      }, 350);
+    }
+  }, [showTour, tourStep]);
+
+  const handleSurveyAnswer = (question, answer) => {
+    setSurveyAnswers(prev => ({ ...prev, [question]: answer }));
+  };
+
+  const handleSurveyComplete = () => {
+    if (surveyAnswers.intent === 'create') {
+      setCurrentScreen('chat');
+      setChatStep(0);
+      setChatMessages([
+        { sender: 'ai', text: "Great! Let's create your first video ad. Paste a product URL below to get started.", type: 'text' }
+      ]);
+    } else {
+      setCurrentScreen('home');
+      setShowTour(true);
+      setTourStep(0);
+    }
+  };
+
+  const handleSkipSurvey = () => {
+    setCurrentScreen('home');
+    setShowTour(true);
+    setTourStep(0);
+  };
+
+  const handleProductUrlSubmit = () => {
+    if (!productUrl) return;
+    setChatMessages(prev => [
+      ...prev,
+      { sender: 'user', text: productUrl, type: 'text' },
+      { sender: 'ai', text: "Analyzing your product...", type: 'text' }
+    ]);
+    const url = productUrl;
+    setProductUrl('');
+    // Simulate analysis
+    setTimeout(() => {
+      setChatMessages(prev => [
+        ...prev.slice(0, -1), // remove "Analyzing..."
+        { sender: 'ai', type: 'productCard', productName: 'Premium Wireless Headphones', productUrl: url, category: 'Electronics', description: 'High-quality wireless headphones with noise cancellation, 30hr battery life, and premium sound.', usps: ['Active Noise Cancellation', '30-hour battery', 'Premium Hi-Fi sound'] },
+        { sender: 'ai', text: "I found your product! Based on your category and top-performing competitor ads, here are some proven templates you can use:", type: 'text' },
+        { sender: 'ai', type: 'templatePick' }
+      ]);
+      setChatStep(2);
+    }, 1500);
+  };
+
+  const handleTemplatePick = (templateName) => {
+    setSelectedTemplate(templateName);
+    setChatMessages(prev => [
+      ...prev,
+      { sender: 'user', text: `Using template: ${templateName}`, type: 'text' },
+      { sender: 'ai', text: `Great pick! "${templateName}" is one of the top-performing formats in your category. Let's customize it with your creative brief.`, type: 'text' },
+      { sender: 'ai', type: 'stepForm', step: 3 }
+    ]);
+    setChatStep(3);
+  };
+
+  const handleCreativeBriefSubmit = () => {
+    setChatMessages(prev => [
+      ...prev,
+      { sender: 'user', text: `Brief: ${creativeBrief.sellingPoints || 'AI defaults'} | Audience: ${creativeBrief.targetAudience || 'AI defaults'} | Script: ${creativeBrief.scriptPref}`, type: 'text' },
+      { sender: 'ai', text: "Creative brief saved! Now let's configure your video settings.", type: 'text' },
+      { sender: 'ai', type: 'stepForm', step: 4 }
+    ]);
+    setChatStep(4);
+  };
+
+  const handleVideoSettingsSubmit = () => {
+    setChatMessages(prev => [
+      ...prev,
+      { sender: 'user', text: `${videoSettings.aspectRatio} | ${videoSettings.duration} | ${videoSettings.avatar} avatar`, type: 'text' },
+      { sender: 'ai', text: "Generating your video ad...", type: 'text' }
+    ]);
+    setChatStep(5);
+    setIsGenerating(true);
+    setTimeout(() => {
+      setIsGenerating(false);
+      const versionNum = canvasItems.length + 1;
+      setCanvasItems(prev => [...prev, {
+        id: Date.now(), version: versionNum, aspectRatio: videoSettings.aspectRatio, duration: videoSettings.duration, avatar: videoSettings.avatar, status: 'ready', timestamp: new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
+      }]);
+      setChatMessages(prev => [
+        ...prev.slice(0, -1),
+        { sender: 'ai', text: `Your video (V${versionNum}) is ready! Check the canvas on the right. What would you like to do next?`, type: 'text' },
+        { sender: 'ai', type: 'postGenActions' }
+      ]);
+      setChatStep(6);
+    }, 2500);
+  };
+
+  const handlePostGenAction = (action) => {
+    if (action === 'variation') {
+      setChatMessages(prev => [
+        ...prev,
+        { sender: 'user', text: 'Create another variation', type: 'text' },
+        { sender: 'ai', text: "Let's tweak the settings for a new variation.", type: 'text' },
+        { sender: 'ai', type: 'stepForm', step: 4 }
+      ]);
+      setChatStep(4);
+    } else if (action === 'hook') {
+      setChatMessages(prev => [
+        ...prev,
+        { sender: 'user', text: 'Change the hook (first 3s)', type: 'text' },
+        { sender: 'ai', text: "I'll regenerate with a new attention-grabbing hook...", type: 'text' }
+      ]);
+      setIsGenerating(true);
+      setTimeout(() => {
+        setIsGenerating(false);
+        const versionNum = canvasItems.length + 1;
+        setCanvasItems(prev => [...prev, {
+          id: Date.now(), version: versionNum, aspectRatio: videoSettings.aspectRatio, duration: videoSettings.duration, avatar: videoSettings.avatar, status: 'ready', timestamp: new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}), note: 'New hook'
+        }]);
+        setChatMessages(prev => [
+          ...prev,
+          { sender: 'ai', text: `Done! V${versionNum} has a fresh hook. Compare it with the previous version on the canvas.`, type: 'text' },
+          { sender: 'ai', type: 'postGenActions' }
+        ]);
+      }, 2000);
+    } else if (action === 'changeAvatar') {
+      setChatMessages(prev => [
+        ...prev,
+        { sender: 'user', text: 'Change avatar / script', type: 'text' },
+        { sender: 'ai', text: "Pick a different avatar and script style:", type: 'text' },
+        { sender: 'ai', type: 'stepForm', step: 4 }
+      ]);
+      setChatStep(4);
+    } else if (action === 'render') {
+      setChatMessages(prev => [
+        ...prev,
+        { sender: 'user', text: 'Render final video', type: 'text' },
+        { sender: 'ai', text: "Rendering your final high-quality video...", type: 'text' }
+      ]);
+      setIsGenerating(true);
+      setTimeout(() => {
+        setIsGenerating(false);
+        const versionNum = canvasItems.length + 1;
+        setCanvasItems(prev => [...prev, {
+          id: Date.now(), version: versionNum, aspectRatio: videoSettings.aspectRatio, duration: videoSettings.duration, avatar: videoSettings.avatar, status: 'rendered', timestamp: new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}), note: 'Final Render'
+        }]);
+        setChatMessages(prev => [
+          ...prev.slice(0, -1),
+          { sender: 'ai', text: `Your final render (V${versionNum}) is complete! It's ready for download on the canvas.`, type: 'text' },
+          { sender: 'ai', type: 'postGenActions' }
+        ]);
+      }, 2000);
+    }
+  };
+
+  const handleVideoAdAnalyze = () => {
+    if (!productUrl) return;
+    setCurrentScreen('chat');
+    setChatStep(0);
+    setChatMessages([
+      { sender: 'ai', text: "Let's create your video ad. I see you have a product URL ready!", type: 'text' }
+    ]);
+    // Auto-submit the URL
+    setTimeout(() => handleProductUrlSubmit(), 100);
+  };
+
+  const templates = [
+    { id: 1, name: 'Show Your Product', desc: 'UGC scenes with customized scripts', icon: 'SP' },
+    { id: 2, name: 'Show Your App', desc: 'Showcase your app with realistic scenes', icon: 'SA' },
+    { id: 3, name: 'Chasing Product', desc: 'Make everyone chase your product', icon: 'CP' },
+    { id: 4, name: 'Viral Message Threads', desc: 'iMessage, WhatsApp, Slack formats', icon: 'VM' },
+  ];
+
+  // ========== PROGRESS BAR ==========
+  const renderProgressBar = (currentStep) => {
+    const steps = ['Product URL', 'Template', 'Creative Brief', 'Video Settings', 'Generate'];
+    return (
+      <div style={st.progressContainer}>
+        <div style={st.progressHeader}>
+          <span style={st.progressLabel}>Step {currentStep} of 5</span>
+          <span style={st.progressTitle}>{steps[currentStep - 1]}</span>
+        </div>
+        <div style={st.progressTrack}>
+          <div style={{...st.progressFill, width: `${(currentStep / 5) * 100}%`}}></div>
+        </div>
+        <div style={st.progressDots}>
+          {steps.map((s, i) => (
+            <div key={i} style={{...st.progressDot, ...(i < currentStep ? st.progressDotFilled : {})}}>
+              {i < currentStep ? '\u2713' : i + 1}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  // ========== SIDEBAR ==========
+  const renderSidebar = () => (
+    <div style={st.sidebar}>
+      <div style={st.sidebarTop}>
+        <div style={st.sidebarLogo}>
+          <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
+            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+          </svg>
+          <span style={st.logoText}>creatify</span>
+        </div>
+        <div style={st.workspaceSelector}>
+          <div style={st.workspaceAvatar}>A</div>
+          <span style={st.workspaceName}>Austin's Brand...</span>
+          <span style={st.workspaceChevron}>&#9662;</span>
+        </div>
+        <nav style={st.nav}>
+          {[
+            { id: 'home', label: 'Home', icon: '\u{1F3E0}' },
+            { id: 'tools', label: 'Tools', icon: '\u{1F527}' },
+            { id: 'projects', label: 'Projects', icon: '\u{1F4C1}' },
+            { id: 'brand', label: 'My Brand', icon: '\u{1F3F7}' },
+          ].map(item => (
+            <div
+              key={item.id}
+              onClick={() => { setActiveNav(item.id); if (item.id === 'home') setCurrentScreen('home'); }}
+              style={{...st.navItem, ...(activeNav === item.id ? st.navItemActive : {})}}
+            >
+              <span style={st.navIcon}>{item.icon}</span>
+              <span>{item.label}</span>
+            </div>
+          ))}
+        </nav>
+      </div>
+      <div style={st.sidebarBottom}>
+        <div style={st.upgradeBtn}>
+          <span style={{color:'#f0a500',fontSize:'10px'}}>&#9679;</span>
+          <span>270.9 credits</span>
+          <span style={st.upgradeBadge}>Upgrade</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ========== TOP BAR ==========
+  const renderTopBar = (title, subtitle) => (
+    <div style={st.topBar}>
+      <div style={st.topBarLeft}>
+        <span style={st.topBarTitle}>{title}</span>
+        {subtitle && <span style={st.topBarSubtitle}>{subtitle}</span>}
+      </div>
+      <div style={st.topBarRight}>
+        <button style={st.topBarBtn}>Feedback</button>
+        <button style={st.topBarBtn}>&#9881;</button>
+        <div style={st.topBarCredits}>
+          <span style={{color:'#f0a500',fontSize:'8px'}}>&#9679;</span>
+          270.9 credits
+          <span style={st.topBarUpgrade}>Upgrade</span>
+        </div>
+        <div style={st.topBarAvatar}>A</div>
+      </div>
+    </div>
+  );
+
+  // ========== SURVEY ==========
+  const renderSurvey = () => {
+    const canProceed = surveyAnswers.role && surveyAnswers.experience && surveyAnswers.intent;
+    return (
+      <div style={st.surveyFullPage}>
+        <div style={st.surveyCard}>
+          <div style={st.surveyLogo}>
+            <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
+              <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+              <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+            </svg>
+            <span style={st.logoText}>creatify</span>
+          </div>
+          <h1 style={st.surveyTitle}>Let's personalize your experience</h1>
+          <p style={st.surveySubtitle}>Answer 3 quick questions so we can tailor Creatify for you</p>
+
+          <div style={st.questionBlock}>
+            <label style={st.questionLabel}>1. What's your role?</label>
+            <div style={st.optionGrid}>
+              {['E-commerce brand owner', 'SaaS / App developer', 'Marketing agency', 'Content creator', 'Other'].map(role => (
+                <button key={role} onClick={() => handleSurveyAnswer('role', role)}
+                  style={{...st.optionBtn, ...(surveyAnswers.role === role ? st.optionBtnSelected : {})}}
+                >{role}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={st.questionBlock}>
+            <label style={st.questionLabel}>2. Experience with AI design tools?</label>
+            <div style={st.optionGrid}>
+              {[{v:'first',l:'First time'},{v:'few',l:'Used a few times'},{v:'regular',l:'Use regularly'}].map(({v,l}) => (
+                <button key={v} onClick={() => handleSurveyAnswer('experience', v)}
+                  style={{...st.optionBtn, ...(surveyAnswers.experience === v ? st.optionBtnSelected : {})}}
+                >{l}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={st.questionBlock}>
+            <label style={st.questionLabel}>3. What brings you here today?</label>
+            <div style={st.optionGrid}>
+              {[{v:'create',l:'Create video ads for my products'},{v:'explore',l:'Explore what Creatify can do'},{v:'browse',l:'Just browsing'}].map(({v,l}) => (
+                <button key={v} onClick={() => handleSurveyAnswer('intent', v)}
+                  style={{...st.optionBtn, ...(surveyAnswers.intent === v ? st.optionBtnSelected : {})}}
+                >{l}</button>
+              ))}
+            </div>
+          </div>
+
+          <button onClick={handleSurveyComplete} disabled={!canProceed}
+            style={{...st.primaryBtn, ...(canProceed ? {} : st.primaryBtnDisabled)}}
+          >Continue</button>
+          <button onClick={handleSkipSurvey} style={st.skipBtn}>Skip for now</button>
+        </div>
+      </div>
+    );
+  };
+
+  // ========== GUIDED TOUR OVERLAY ==========
+  const tourSteps = [
+    { title: 'Main Creation Tools', desc: 'These are your main creation tools — Ad Flow, Video Ad, and Avatar Video. Click any card to start creating.', target: 'heroCards', position: 'below' },
+    { title: 'More Ways to Create', desc: 'Create image ads, generate assets, or build custom avatars with AI.', target: 'toolGrid', position: 'below' },
+    { title: 'Analyze & Launch', desc: 'Track competitor ads and launch directly to Meta, TikTok, and more.', target: 'analyzeGrid', position: 'below' },
+    { title: 'Start from Templates', desc: 'Pick a proven template to jumpstart your first video — no guesswork needed.', target: 'templateSection', position: 'below' },
+    { title: 'Ready to Create!', desc: "You're all set! Click the Video Ad card above to make your first video ad.", target: 'heroCards', position: 'below' },
+  ];
+
+  const renderTourOverlay = () => {
+    if (!showTour) return null;
+    const step = tourSteps[tourStep];
+    const isFinalStep = tourStep >= 4;
+
+    return (
+      <React.Fragment>
+        {/* Dark overlay with spotlight cutout */}
+        {!isFinalStep && spotlightRect && (
+          <div style={{
+            position:'fixed',top:0,left:0,right:0,bottom:0,zIndex:1000,pointerEvents:'auto',
+          }}>
+            {/* The spotlight div: positioned over target, box-shadow darkens everything else */}
+            <div style={{
+              position:'fixed',
+              top: spotlightRect.top - 8 + 'px',
+              left: spotlightRect.left - 8 + 'px',
+              width: spotlightRect.width + 16 + 'px',
+              height: spotlightRect.height + 16 + 'px',
+              borderRadius: '12px',
+              boxShadow: '0 0 0 9999px rgba(0,0,0,0.7)',
+              zIndex: 1001,
+              pointerEvents: 'none',
+              transition: 'all 0.4s ease',
+            }}></div>
+            {/* Tooltip card positioned below spotlight */}
+            <div style={{
+              position:'fixed',
+              top: (spotlightRect.top + spotlightRect.height + 24) + 'px',
+              left: spotlightRect.left + 'px',
+              zIndex: 1002,
+            }}>
+              <div style={st.tourCard}>
+                <div style={st.tourStepIndicator}>
+                  {tourSteps.map((_, i) => (
+                    <div key={i} style={{...st.tourDot, ...(i === tourStep ? st.tourDotActive : i < tourStep ? st.tourDotDone : {})}}></div>
+                  ))}
+                </div>
+                <h3 style={st.tourTitle}>{step.title}</h3>
+                <p style={st.tourDesc}>{step.desc}</p>
+                <div style={st.tourActions}>
+                  <button onClick={() => { setShowTour(false); setTourStep(0); }} style={st.tourSkipBtn}>Skip tour</button>
+                  <button onClick={() => setTourStep(tourStep + 1)} style={st.tourNextBtn}>Next</button>
+                </div>
+                <div style={st.tourStepCount}>{tourStep + 1} of {tourSteps.length}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Final step: no spotlight, centered "You're All Set!" card */}
+        {isFinalStep && (
+          <div style={st.tourOverlay}>
+            <div style={st.tourCard}>
+              <div style={st.tourStepIndicator}>
+                {tourSteps.map((_, i) => (
+                  <div key={i} style={{...st.tourDot, ...(i === tourStep ? st.tourDotActive : i < tourStep ? st.tourDotDone : {})}}></div>
+                ))}
+              </div>
+              <div style={{fontSize:'40px',marginBottom:'8px'}}>&#127881;</div>
+              <h3 style={st.tourTitle}>You're All Set!</h3>
+              <p style={st.tourDesc}>You now know your way around Creatify. Choose any tool to start creating!</p>
+              <div style={st.tourActions}>
+                <button onClick={() => { setShowTour(false); setTourStep(0); }} style={st.tourNextBtn}>Start Creating</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  // ========== HOME ==========
+  const renderHome = () => (
+    <div style={st.appShell}>
+      {renderSidebar()}
+      <div style={st.mainArea}>
+        <div style={st.homeContent}>
+          <h2 style={st.homeHeading}>What are you making today?</h2>
+
+          <div ref={heroCardsRef} style={st.heroCards}>
+            <div style={st.heroCard} onClick={() => { setActiveNav('tools'); setCurrentScreen('chat'); setChatStep(0); setChatMessages([{sender:'ai',text:"Welcome to Ad Flow! I'll help you build video ads step by step. Paste a product URL to start.",type:'text'}]); }}>
+              <div style={st.heroCardPreview}>
+                <div style={st.nodeCanvas}>
+                  <div style={st.nodeDot}></div><div style={st.nodeLineH}></div>
+                  <div style={st.nodeDot}></div><div style={st.nodeLineH}></div>
+                  <div style={st.nodeDot}></div>
+                </div>
+              </div>
+              <h3 style={st.heroCardTitle}>Ad Flow</h3>
+              <p style={st.heroCardDesc}>Build video ads on one visual canvas</p>
+            </div>
+
+            <div style={st.heroCard} onClick={() => setCurrentScreen('videoAd')}>
+              <div style={{...st.heroCardPreview, background:'linear-gradient(135deg,#1a1a2e,#16213e)'}}>
+                <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:'8px'}}>
+                  <div style={{padding:'6px 40px',backgroundColor:'#252535',borderRadius:'6px',fontSize:'11px',color:'#666',border:'1px solid #333'}}>Your product li...</div>
+                  <div style={{padding:'4px 16px',backgroundColor:'#6C5CE7',borderRadius:'6px',fontSize:'11px',color:'#fff',fontWeight:'600'}}>Create</div>
+                </div>
+              </div>
+              <h3 style={st.heroCardTitle}>Video Ad</h3>
+              <p style={st.heroCardDesc}>Turn product URL into video ads</p>
+            </div>
+
+            <div style={st.heroCard} onClick={() => { setCurrentScreen('avatarVideo'); setAvatarDone(false); setAvatarGenerating(false); setAvatarScript(''); }}>
+              <div style={st.auroraTag}>AURORA MODEL</div>
+              <div style={{...st.heroCardPreview, background:'linear-gradient(135deg,#0f0f23,#1a0a2e)'}}>
+                <div style={{display:'flex',gap:'8px'}}>
+                  <div style={{width:'40px',height:'50px',borderRadius:'8px',backgroundColor:'#2a2a3a'}}></div>
+                  <div style={{width:'40px',height:'50px',borderRadius:'8px',backgroundColor:'#2a2a3a'}}></div>
+                  <div style={{width:'40px',height:'50px',borderRadius:'8px',backgroundColor:'#2a2a3a'}}></div>
+                </div>
+              </div>
+              <h3 style={st.heroCardTitle}>Avatar Video</h3>
+              <p style={st.heroCardDesc}>Create talking videos with AI actors</p>
+            </div>
+          </div>
+
+          <div style={st.sectionHeader}>
+            <h3 style={st.sectionTitle}>More ways to create</h3>
+            <span style={st.seeAll}>See all tools &#8250;</span>
+          </div>
+          <div ref={toolGridRef} style={st.toolGrid}>
+            {[{name:'Image Ad',desc:'Turn any product into static ad creatives',icon:'\u{1F5BC}'},{name:'Asset Generator',desc:'Create any video or image with any AI model',icon:'\u{1F3A8}'},{name:'Create Your Own Avatar',desc:'Build a branded AI avatar in seconds',icon:'\u{1F464}'}].map(t => (
+              <div key={t.name} style={st.toolCard}>
+                <div style={st.toolIcon}>{t.icon}</div>
+                <div><div style={st.toolName}>{t.name}</div><div style={st.toolDesc}>{t.desc}</div></div>
+              </div>
+            ))}
+          </div>
+
+          <div style={st.sectionHeader}><h3 style={st.sectionTitle}>Analyze & Launch</h3></div>
+          <div ref={analyzeGridRef} style={st.toolGrid}>
+            <div style={st.toolCard}><div style={st.toolIcon}>{'\u{1F4CA}'}</div><div><div style={st.toolName}>Track Competitors</div><div style={st.toolDesc}>See what ads they're running</div></div></div>
+            <div style={st.toolCard}><div style={st.toolIcon}>{'\u{1F680}'}</div><div><div style={st.toolName}>Launch Ads</div><div style={st.toolDesc}>Push to Meta, TikTok, AppLovin, Google</div></div></div>
+          </div>
+
+          <div ref={templateSectionRef} style={st.sectionHeader}>
+            <h3 style={st.sectionTitle}>Start from a proven format</h3>
+            <span style={st.seeAll}>See all inspiration &#8250;</span>
+          </div>
+          <div style={st.templateScroll}>
+            {[{name:'Show Your App',desc:'Ultra-realistic UGC scenes for apps'},{name:'Show Your Product',desc:'Physical products in UGC scenes'},{name:'Chasing Product',desc:'Make everyone chase your product'},{name:'Viral Message Threads',desc:'iMessage, WhatsApp, Slack formats'},{name:'Holding Signs',desc:'Characters holding your message'}].map(t => (
+              <div key={t.name} style={st.templateThumb} onClick={() => { setCurrentScreen('chat'); setChatStep(0); setChatMessages([{sender:'ai',text:`Great choice! Let's use the "${t.name}" template. Paste your product URL to begin.`,type:'text'}]); }}>
+                <div style={st.templatePreview}></div>
+                <div style={st.templateLabel}>{t.name}</div>
+                <div style={st.templateSubLabel}>{t.desc}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={st.sectionHeader}>
+            <h3 style={st.sectionTitle}>Social & UGC Ads</h3>
+            <span style={st.seeAll}>See all &#8250;</span>
+          </div>
+          <p style={st.sectionSubtitle}>Discover social-first and UGC-style ads made to feel native and authentic.</p>
+          <div style={st.tagRow}>
+            {['Hook','Viral','SALE','Multi-Industry','Clothing','Footwear','Accessories','Beauty & Personal Care'].map(tag => (
+              <span key={tag} style={st.tag}>{tag}</span>
+            ))}
+          </div>
+          <div style={st.ugcGrid}>
+            {[1,2,3,4,5,6].map(i => (
+              <div key={i} style={st.ugcCard}>
+                <div style={st.ugcPreview}></div>
+                <div style={st.ugcFooter}>
+                  <span style={st.ugcCredits}>{50+i*2}</span>
+                  <span style={st.recreateBtn}>Recreate</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {renderTourOverlay()}
+    </div>
+  );
+
+  // ========== VIDEO AD ==========
+  const renderVideoAd = () => (
+    <div style={st.appShell}>
+      {renderSidebar()}
+      <div style={st.mainArea}>
+        {renderTopBar('Video Ad', 'Generate videos from your product links')}
+        <div style={st.videoAdPage}>
+          <h2 style={st.videoAdHeading}>Share your <span style={st.purpleText}>product link</span> to generate a video</h2>
+          <p style={st.supportedText}>Creatify supports:</p>
+          <div style={st.platformIcons}>
+            {['a','S','E','...','A','P','W','M'].map((icon,i) => (
+              <div key={i} style={{...st.platformIcon,backgroundColor:['#ff9900','#95bf47','#f00','#333','#00b4d8','#333','#23282d','#7b68ee'][i]}}>{icon}</div>
+            ))}
+            <span style={{color:'#666',fontSize:'16px'}}>...</span>
+          </div>
+          <div style={st.urlInputRow}>
+            <input type="text" placeholder="e.g. amazon product link, shopify product link, app store link, etc."
+              value={productUrl} onChange={(e) => setProductUrl(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleVideoAdAnalyze()}
+              style={st.urlInput} />
+            <span style={st.tryLinks}>Try some links?</span>
+          </div>
+          <div style={st.videoAdButtons}>
+            <button style={st.secondaryBtn}>Choose existing product</button>
+            <button onClick={handleVideoAdAnalyze} style={st.analyzeBtn}>Analyze URL</button>
+          </div>
+          <p style={{fontSize:'13px',color:'#666'}}>You can also <span style={st.purpleText}>add product manually</span></p>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ========== INLINE STEP FORM ==========
+  const renderInlineStepForm = (step) => {
+    if (step === 3) {
+      return (
+        <div style={st.inlineFormCard}>
+          <div style={st.inlineFormHeader}>
+            <span style={st.inlineFormStep}>Step 3 of 5</span>
+            <span style={st.inlineFormTitle}>Creative Brief</span>
+          </div>
+          {renderProgressBar(3)}
+          <div style={st.inlineFormBody}>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Selling Points <span style={st.optionalTag}>Optional</span></label>
+              <textarea placeholder="e.g. Best noise cancellation, 30hr battery..."
+                value={creativeBrief.sellingPoints}
+                onChange={(e) => setCreativeBrief(prev => ({...prev, sellingPoints: e.target.value}))}
+                style={st.inlineTextarea} rows={2} />
+            </div>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Target Audience <span style={st.optionalTag}>Optional</span></label>
+              <input type="text" placeholder="e.g. Tech enthusiasts, 25-45, music lovers"
+                value={creativeBrief.targetAudience}
+                onChange={(e) => setCreativeBrief(prev => ({...prev, targetAudience: e.target.value}))}
+                style={st.inlineInput} />
+            </div>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Script Preference</label>
+              <div style={st.inlineRadioRow}>
+                {[{v:'ai',l:'AI-generated'},{v:'own',l:'Write my own'}].map(({v,l}) => (
+                  <button key={v} onClick={() => setCreativeBrief(prev => ({...prev, scriptPref: v}))}
+                    style={{...st.inlineRadioBtn, ...(creativeBrief.scriptPref === v ? st.inlineRadioBtnActive : {})}}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <div style={st.inlineFormActions}>
+              <button onClick={() => { setCreativeBrief({sellingPoints:'',targetAudience:'',scriptPref:'ai'}); handleCreativeBriefSubmit(); }} style={st.inlineDefaultBtn}>Use AI defaults</button>
+              <button onClick={handleCreativeBriefSubmit} style={st.inlineNextBtn}>Next &rarr;</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (step === 4) {
+      return (
+        <div style={st.inlineFormCard}>
+          <div style={st.inlineFormHeader}>
+            <span style={st.inlineFormStep}>Step 4 of 5</span>
+            <span style={st.inlineFormTitle}>Video Settings</span>
+          </div>
+          {renderProgressBar(4)}
+          <div style={st.inlineFormBody}>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Aspect Ratio</label>
+              <div style={st.inlineRadioRow}>
+                {['9:16','16:9','1:1'].map(r => (
+                  <button key={r} onClick={() => setVideoSettings(prev => ({...prev, aspectRatio: r}))}
+                    style={{...st.inlineRadioBtn, ...(videoSettings.aspectRatio === r ? st.inlineRadioBtnActive : {})}}>{r}</button>
+                ))}
+              </div>
+            </div>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Duration</label>
+              <div style={st.inlineRadioRow}>
+                {['15s','30s','60s'].map(d => (
+                  <button key={d} onClick={() => setVideoSettings(prev => ({...prev, duration: d}))}
+                    style={{...st.inlineRadioBtn, ...(videoSettings.duration === d ? st.inlineRadioBtnActive : {})}}>{d}</button>
+                ))}
+              </div>
+            </div>
+            <div style={st.inlineFormField}>
+              <label style={st.inlineFieldLabel}>Avatar Style</label>
+              <div style={st.inlineRadioRow}>
+                {[{v:'professional',l:'Professional'},{v:'casual',l:'Casual'},{v:'energetic',l:'Energetic'}].map(({v,l}) => (
+                  <button key={v} onClick={() => setVideoSettings(prev => ({...prev, avatar: v}))}
+                    style={{...st.inlineRadioBtn, ...(videoSettings.avatar === v ? st.inlineRadioBtnActive : {})}}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <div style={st.inlineFormActions}>
+              <button onClick={handleVideoSettingsSubmit} style={st.inlineNextBtn}>Generate Video &rarr;</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  // ========== POST-GEN ACTION BUTTONS ==========
+  const renderPostGenActions = () => (
+    <div style={st.postGenCard}>
+      <div style={st.postGenLabel}>What's next?</div>
+      <div style={st.postGenBtns}>
+        <button onClick={() => handlePostGenAction('hook')} style={st.postGenBtn}>Change the hook (first 3s)</button>
+        <button onClick={() => handlePostGenAction('changeAvatar')} style={st.postGenBtn}>Change avatar / script</button>
+        <button onClick={() => handlePostGenAction('render')} style={st.postGenBtn}>Render final video</button>
+        <button onClick={() => handlePostGenAction('variation')} style={st.postGenBtn}>Create another variation</button>
+      </div>
+    </div>
+  );
+
+  // ========== CHAT + CANVAS (30/70 split) ==========
+  const renderChatMode = () => {
+    const needsUrl = chatStep === 0;
+    const latestItem = canvasItems.length > 0 ? canvasItems[canvasItems.length - 1] : null;
+    const historyItems = canvasItems.length > 1 ? canvasItems.slice(0, -1).reverse() : [];
+
+    return (
+      <div style={st.appShell}>
+        {renderSidebar()}
+        <div style={st.mainArea}>
+          {renderTopBar('AI Agent', 'Agent Mode')}
+          <div style={st.chatCanvas}>
+            {/* CHAT PANEL - fixed 340px */}
+            <div style={st.chatPanel}>
+              <div style={st.chatMsgs}>
+                {chatMessages.map((msg, i) => {
+                  if (msg.type === 'stepForm') {
+                    return (
+                      <div key={i} style={st.msgRow}>
+                        <div style={st.aiAvatarIcon}>
+                          <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                          </svg>
+                        </div>
+                        <div style={{flex:1}}>{renderInlineStepForm(msg.step)}</div>
+                      </div>
+                    );
+                  }
+                  if (msg.type === 'productCard') {
+                    return (
+                      <div key={i} style={st.msgRow}>
+                        <div style={st.aiAvatarIcon}>
+                          <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                          </svg>
+                        </div>
+                        <div style={st.productCardInline}>
+                          {renderProgressBar(1)}
+                          <div style={st.productCardHeader}>
+                            <div style={st.productThumb}></div>
+                            <div>
+                              <div style={st.productName}>{msg.productName}</div>
+                              <div style={st.productCategory}>{msg.category}</div>
+                            </div>
+                          </div>
+                          <p style={st.productDesc}>{msg.description}</p>
+                          <div style={st.productUsps}>
+                            {msg.usps.map((u, j) => <span key={j} style={st.uspTag}>{u}</span>)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (msg.type === 'templatePick') {
+                    const recommendedTemplates = [
+                      { name: 'Show Your Product', desc: 'UGC scenes with customized scripts', tag: 'HOT', tagColor: '#ef4444' },
+                      { name: 'Unboxing Experience', desc: 'First-person product reveal', tag: 'TOP', tagColor: '#f0a500' },
+                      { name: 'Before & After', desc: 'Side-by-side transformation', tag: 'TRENDING', tagColor: '#6C5CE7' },
+                    ];
+                    return (
+                      <div key={i} style={st.msgRow}>
+                        <div style={st.aiAvatarIcon}>
+                          <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                          </svg>
+                        </div>
+                        <div style={{flex:1}}>
+                          <div style={st.inlineFormCard}>
+                            <div style={st.inlineFormHeader}>
+                              <span style={st.inlineFormStep}>Step 2 of 5</span>
+                              <span style={st.inlineFormTitle}>Pick a Template</span>
+                            </div>
+                            {renderProgressBar(2)}
+                            <div style={{padding:'12px 14px'}}>
+                              <div style={{fontSize:'11px',color:'#888',marginBottom:'10px'}}>Recommended based on your product &amp; top competitor ads</div>
+                              <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+                                {recommendedTemplates.map(t => (
+                                  <div key={t.name} onClick={() => handleTemplatePick(t.name)} style={{display:'flex',alignItems:'center',gap:'10px',padding:'10px 12px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'8px',cursor:'pointer'}}>
+                                    <div style={{width:'48px',height:'36px',borderRadius:'6px',backgroundColor:'#1a1a2e',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
+                                      <span style={{fontSize:'16px'}}>&#9654;</span>
+                                    </div>
+                                    <div style={{flex:1}}>
+                                      <div style={{fontSize:'12px',fontWeight:'600',color:'#e0e0e0',display:'flex',alignItems:'center',gap:'6px'}}>
+                                        {t.name}
+                                        <span style={{fontSize:'9px',fontWeight:'700',color:t.tagColor,backgroundColor:t.tagColor+'20',padding:'1px 6px',borderRadius:'3px'}}>{t.tag}</span>
+                                      </div>
+                                      <div style={{fontSize:'10px',color:'#666',marginTop:'2px'}}>{t.desc}</div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                              <button onClick={() => handleTemplatePick('Custom (no template)')} style={{...st.inlineDefaultBtn,width:'100%',marginTop:'10px',textAlign:'center'}}>Skip — start from scratch</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (msg.type === 'postGenActions') {
+                    return (
+                      <div key={i} style={st.msgRow}>
+                        <div style={st.aiAvatarIcon}>
+                          <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                          </svg>
+                        </div>
+                        <div style={{flex:1}}>{renderPostGenActions()}</div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={i} style={{...st.msgRow, ...(msg.sender === 'user' ? st.msgRowUser : {})}}>
+                      {msg.sender === 'ai' && (
+                        <div style={st.aiAvatarIcon}>
+                          <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                            <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                            <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                          </svg>
+                        </div>
+                      )}
+                      <div style={{...st.chatBubble, ...(msg.sender === 'user' ? st.chatBubbleUser : {})}}>{msg.text}</div>
+                    </div>
+                  );
+                })}
+                {isGenerating && (
+                  <div style={st.msgRow}>
+                    <div style={st.aiAvatarIcon}>
+                      <svg width="16" height="12" viewBox="0 0 28 20" fill="none">
+                        <path d="M4 2h4l6 8-6 8H4l6-8L4 2z" fill="#6C5CE7"/>
+                        <path d="M14 2h4l6 8-6 8h-4l6-8-6-8z" fill="#6C5CE7"/>
+                      </svg>
+                    </div>
+                    <div style={st.loadingDots}><span className="dot">&#9679;</span><span className="dot">&#9679;</span><span className="dot">&#9679;</span></div>
+                  </div>
+                )}
+                <div ref={chatEndRef}></div>
+              </div>
+              <div style={st.chatInputArea}>
+                {needsUrl && (
+                  <div style={st.chatInputRow}>
+                    <input type="text" placeholder="Paste product URL or app store link..."
+                      value={productUrl} onChange={(e) => setProductUrl(e.target.value)}
+                      onKeyPress={(e) => e.key === 'Enter' && handleProductUrlSubmit()}
+                      style={st.chatInput} />
+                    <button onClick={handleProductUrlSubmit} style={st.sendBtn}>&#9654;</button>
+                  </div>
+                )}
+                {!needsUrl && chatStep === 6 && (
+                  <div style={st.chatInputRow}>
+                    <input type="text" placeholder="Ask anything about your video..."
+                      style={st.chatInput} />
+                    <button style={st.sendBtn}>&#9654;</button>
+                  </div>
+                )}
+              </div>
+            </div>
+            {/* CANVAS PANEL - flex 1 (~70%) */}
+            <div style={st.canvasPanel}>
+              <div style={st.canvasHeader}>
+                <h3 style={st.canvasTitle}>Your Creatives</h3>
+                <span style={st.canvasCount}>{canvasItems.length} video{canvasItems.length !== 1 ? 's' : ''}</span>
+              </div>
+              <div style={st.canvasBody}>
+                {canvasItems.length === 0 ? (
+                  <div style={st.emptyCanvas}>
+                    <div style={{fontSize:'40px',marginBottom:'12px'}}>&#127916;</div>
+                    <p style={{fontSize:'13px',textAlign:'center'}}>Your generated videos will appear here</p>
+                  </div>
+                ) : (
+                  <div
+                    style={st.interactiveCanvas}
+                    onClick={(e) => { if (e.target === e.currentTarget) setSelectedCanvasItem(null); }}
+                    onMouseMove={(e) => {
+                      if (!dragState) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setItemPositions(prev => ({
+                        ...prev,
+                        [dragState.id]: {
+                          x: e.clientX - rect.left - dragState.offsetX,
+                          y: e.clientY - rect.top - dragState.offsetY
+                        }
+                      }));
+                    }}
+                    onMouseUp={() => setDragState(null)}
+                    onMouseLeave={() => setDragState(null)}
+                  >
+                    {canvasItems.map((item, idx) => {
+                      const pos = itemPositions[item.id] || { x: 40 + idx * 30, y: 40 + idx * 30 };
+                      const isSelected = selectedCanvasItem === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          style={{
+                            position: 'absolute',
+                            left: pos.x + 'px',
+                            top: pos.y + 'px',
+                            width: '240px',
+                            backgroundColor: '#141414',
+                            borderRadius: '10px',
+                            border: isSelected ? '2px solid #6C5CE7' : '1px solid #1a1a1a',
+                            overflow: 'hidden',
+                            cursor: activeTool === 'select' ? (dragState ? 'grabbing' : 'grab') : 'default',
+                            boxShadow: isSelected ? '0 0 12px rgba(108,92,231,0.3)' : '0 2px 8px rgba(0,0,0,0.3)',
+                            zIndex: isSelected ? 10 : 1,
+                            userSelect: 'none',
+                          }}
+                          onClick={(e) => { e.stopPropagation(); setSelectedCanvasItem(item.id); }}
+                          onMouseDown={(e) => {
+                            if (activeTool !== 'select') return;
+                            e.stopPropagation();
+                            setSelectedCanvasItem(item.id);
+                            const rect = e.currentTarget.parentElement.getBoundingClientRect();
+                            setDragState({
+                              id: item.id,
+                              offsetX: e.clientX - rect.left - pos.x,
+                              offsetY: e.clientY - rect.top - pos.y
+                            });
+                          }}
+                        >
+                          <div style={{display:'flex',alignItems:'center',gap:'6px',padding:'8px 10px',borderBottom:'1px solid #1a1a1a'}}>
+                            <span style={st.versionBadge}>V{item.version}</span>
+                            <span style={{fontSize:'10px',color:'#888'}}>{item.aspectRatio} &middot; {item.duration}</span>
+                            {item.note && <span style={st.versionNote}>{item.note}</span>}
+                            {item.status === 'rendered' && <span style={st.renderedBadge}>Rendered</span>}
+                          </div>
+                          <div style={{aspectRatio:'16/9',backgroundColor:'#1a1a2e',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                            <div style={st.playBtnLarge}>&#9654;</div>
+                          </div>
+                          <div style={{display:'flex',justifyContent:'space-between',padding:'8px 10px',fontSize:'10px'}}>
+                            <span style={{color:'#666'}}>{item.timestamp}</span>
+                            <span style={{color:'#6C5CE7',cursor:'pointer'}}>Download</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Floating Toolbar */}
+                    <div style={st.floatingToolbar}>
+                      {[
+                        {id:'select',icon:'\u{1F5B1}',label:'Select'},
+                        {id:'draw',icon:'\u270F',label:'Draw'},
+                        {id:'rect',icon:'\u25AD',label:'Rectangle'},
+                        {id:'circle',icon:'\u25CB',label:'Circle'},
+                        {id:'text',icon:'T',label:'Text'}
+                      ].map(tool => (
+                        <button
+                          key={tool.id}
+                          onClick={() => setActiveTool(tool.id)}
+                          title={tool.label}
+                          style={{
+                            ...st.toolbarBtn,
+                            ...(activeTool === tool.id ? st.toolbarBtnActive : {})
+                          }}
+                        >{tool.icon}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // ========== AVATAR VIDEO ==========
+  const renderAvatarVideo = () => (
+    <div style={st.appShell}>
+      {renderSidebar()}
+      <div style={st.mainArea}>
+        {renderTopBar('Avatar Video', 'Generate personalized videos with AI avatars')}
+        <div style={{flex:1,display:'flex',overflow:'hidden'}}>
+          {/* Left Panel - Avatar Selection (~40%) */}
+          <div style={{width:'40%',borderRight:'1px solid #1a1a1a',display:'flex',flexDirection:'column',padding:'24px',overflowY:'auto'}}>
+            <div style={{fontSize:'13px',fontWeight:'600',color:'#999',textTransform:'uppercase',letterSpacing:'0.5px',marginBottom:'16px'}}>Recently used</div>
+            <div style={{display:'flex',gap:'12px',marginBottom:'24px'}}>
+              {[1,2,3].map(i => (
+                <div key={i} style={{width:'80px',height:'100px',borderRadius:'10px',backgroundColor:'#1a1a2e',border:'1px solid #252535',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',position:'relative'}}>
+                  <div style={{width:'50px',height:'50px',borderRadius:'50%',backgroundColor:'#2a2a3a',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                    <span style={{fontSize:'20px',color:'#555'}}>{'\u{1F464}'}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button style={{width:'100%',padding:'12px',fontSize:'13px',fontWeight:'600',color:'#6C5CE7',backgroundColor:'rgba(108,92,231,0.1)',border:'1px solid rgba(108,92,231,0.3)',borderRadius:'10px',cursor:'pointer',marginBottom:'24px'}}>
+              Select from Avatar Library
+            </button>
+            <div style={{display:'flex',alignItems:'center',gap:'12px',marginBottom:'24px'}}>
+              <div style={{flex:1,height:'1px',backgroundColor:'#2a2a2a'}}></div>
+              <span style={{fontSize:'12px',color:'#555'}}>or</span>
+              <div style={{flex:1,height:'1px',backgroundColor:'#2a2a2a'}}></div>
+            </div>
+            <div style={{border:'2px dashed #2a2a2a',borderRadius:'12px',padding:'32px 24px',display:'flex',flexDirection:'column',alignItems:'center',gap:'12px',cursor:'pointer',backgroundColor:'#0f0f0f'}}>
+              <div style={{fontSize:'32px',color:'#555'}}>{'\u2601'}</div>
+              <div style={{fontSize:'13px',color:'#999',textAlign:'center'}}>Click and drag to upload an image</div>
+              <div style={{display:'flex',alignItems:'center',gap:'6px'}}>
+                <span style={{fontSize:'10px',fontWeight:'700',color:'#f0a500',backgroundColor:'rgba(240,165,0,0.15)',padding:'2px 8px',borderRadius:'4px'}}>PREMIUM</span>
+              </div>
+              <div style={{fontSize:'11px',color:'#555'}}>Max 10MB</div>
+            </div>
+          </div>
+
+          {/* Right Panel - Script Input (~60%) */}
+          <div style={{flex:1,display:'flex',flexDirection:'column',padding:'24px',overflowY:'auto'}}>
+            {/* Tab bar */}
+            <div style={{display:'flex',gap:'0',marginBottom:'20px',borderBottom:'1px solid #1a1a1a'}}>
+              <button onClick={() => setAvatarTab('script')} style={{padding:'10px 20px',fontSize:'13px',fontWeight:'600',color:avatarTab==='script'?'#6C5CE7':'#666',backgroundColor:'transparent',border:'none',borderBottom:avatarTab==='script'?'2px solid #6C5CE7':'2px solid transparent',cursor:'pointer',display:'flex',alignItems:'center',gap:'6px'}}>
+                Script <span style={{fontSize:'12px',color:'#555',cursor:'help'}} title="AI will generate the avatar speaking this script">{'\u24D8'}</span>
+              </button>
+              <button onClick={() => setAvatarTab('audio')} style={{padding:'10px 20px',fontSize:'13px',fontWeight:'600',color:avatarTab==='audio'?'#6C5CE7':'#666',backgroundColor:'transparent',border:'none',borderBottom:avatarTab==='audio'?'2px solid #6C5CE7':'2px solid transparent',cursor:'pointer',display:'flex',alignItems:'center',gap:'6px'}}>
+                Upload audio <span style={{fontSize:'10px',fontWeight:'700',color:'#f0a500',backgroundColor:'rgba(240,165,0,0.15)',padding:'1px 6px',borderRadius:'3px'}}>PREMIUM</span>
+              </button>
+            </div>
+
+            {avatarTab === 'script' ? (
+              <React.Fragment>
+                {/* Script textarea */}
+                <textarea
+                  value={avatarScript}
+                  onChange={(e) => setAvatarScript(e.target.value.slice(0,4000))}
+                  placeholder="Please input the text you'd like the avatar to say or try a sample"
+                  style={{flex:1,minHeight:'200px',width:'100%',padding:'16px',fontSize:'14px',backgroundColor:'#141414',border:'1px solid #1a1a1a',borderRadius:'10px',color:'#e0e0e0',outline:'none',resize:'none',fontFamily:'inherit',lineHeight:'1.6',boxSizing:'border-box'}}
+                />
+                {/* Bottom toolbar */}
+                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #1a1a1a',marginTop:'12px'}}>
+                  <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
+                    <button style={{padding:'6px 10px',fontSize:'12px',color:'#999',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',cursor:'pointer',display:'flex',alignItems:'center',gap:'4px'}}>{'\u{1F3A4}'} OFF</button>
+                    <button style={{padding:'6px 10px',fontSize:'12px',color:'#6C5CE7',backgroundColor:'rgba(108,92,231,0.1)',border:'1px solid rgba(108,92,231,0.2)',borderRadius:'6px',cursor:'pointer'}}>AI</button>
+                    <button style={{padding:'6px 10px',fontSize:'12px',color:'#999',backgroundColor:'transparent',border:'none',cursor:'pointer'}}>{'\u{1F600}'}</button>
+                    <button style={{padding:'6px 10px',fontSize:'12px',color:'#999',backgroundColor:'transparent',border:'none',cursor:'pointer'}}>{'\u23F1'}</button>
+                    <button style={{padding:'6px 10px',fontSize:'12px',color:'#999',backgroundColor:'transparent',border:'none',cursor:'pointer'}}>{'\u{1F50A}'}</button>
+                  </div>
+                  <span style={{fontSize:'12px',color:'#555'}}>{avatarScript.length}/4000</span>
+                </div>
+              </React.Fragment>
+            ) : (
+              <div style={{flex:1,border:'2px dashed #2a2a2a',borderRadius:'12px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:'12px',backgroundColor:'#0f0f0f'}}>
+                <div style={{fontSize:'32px',color:'#555'}}>{'\u{1F3B5}'}</div>
+                <div style={{fontSize:'13px',color:'#999'}}>Upload audio file (MP3, WAV)</div>
+                <div style={{fontSize:'10px',fontWeight:'700',color:'#f0a500',backgroundColor:'rgba(240,165,0,0.15)',padding:'2px 8px',borderRadius:'4px'}}>PREMIUM</div>
+              </div>
+            )}
+
+            {/* Footer: caption dropdown + generate button */}
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',paddingTop:'16px',borderTop:'1px solid #1a1a1a',marginTop:'12px'}}>
+              <button style={{padding:'8px 14px',fontSize:'12px',color:'#999',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'8px',cursor:'pointer',display:'flex',alignItems:'center',gap:'6px'}}>
+                No caption <span style={{fontSize:'10px'}}>&#9662;</span>
+              </button>
+              <button
+                onClick={() => {
+                  setAvatarGenerating(true);
+                  setTimeout(() => { setAvatarGenerating(false); setAvatarDone(true); }, 2500);
+                }}
+                style={{padding:'10px 24px',fontSize:'14px',fontWeight:'600',color:'#fff',backgroundColor:'#6C5CE7',border:'none',borderRadius:'10px',cursor:'pointer',display:'flex',alignItems:'center',gap:'8px'}}
+              >
+                {avatarGenerating ? 'Generating...' : 'Generate video'}
+                <span style={{fontSize:'11px',color:'rgba(255,255,255,0.7)'}}>5 credits/15s</span>
+              </button>
+            </div>
+
+            {/* Generated preview */}
+            {avatarDone && (
+              <div style={{marginTop:'20px',backgroundColor:'#141414',borderRadius:'12px',border:'1px solid #1a1a1a',overflow:'hidden'}}>
+                <div style={{padding:'10px 14px',borderBottom:'1px solid #1a1a1a',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+                  <span style={{fontSize:'13px',fontWeight:'600',color:'#e0e0e0'}}>Preview</span>
+                  <span style={{fontSize:'11px',color:'#4ade80',fontWeight:'600'}}>Ready</span>
+                </div>
+                <div style={{aspectRatio:'16/9',backgroundColor:'#1a1a2e',display:'flex',alignItems:'center',justifyContent:'center',maxHeight:'200px'}}>
+                  <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:'8px'}}>
+                    <div style={{width:'60px',height:'60px',borderRadius:'50%',backgroundColor:'#2a2a3a',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                      <span style={{fontSize:'28px'}}>{'\u{1F464}'}</span>
+                    </div>
+                    <div style={{fontSize:'11px',color:'#666'}}>Avatar speaking...</div>
+                  </div>
+                </div>
+                <div style={{display:'flex',justifyContent:'space-between',padding:'10px 14px',fontSize:'11px'}}>
+                  <span style={{color:'#666'}}>0:15</span>
+                  <span style={{color:'#6C5CE7',cursor:'pointer'}}>Download</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={st.root}>
+      {currentScreen === 'survey' && renderSurvey()}
+      {currentScreen === 'home' && renderHome()}
+      {currentScreen === 'videoAd' && renderVideoAd()}
+      {currentScreen === 'chat' && renderChatMode()}
+      {currentScreen === 'avatarVideo' && renderAvatarVideo()}
+    </div>
+  );
+}
+
+// ========== STYLES ==========
+const st = {
+  root:{width:'100%',height:'100%',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',backgroundColor:'#0d0d0d',color:'#e0e0e0',overflow:'hidden'},
+  appShell:{display:'flex',height:'100%',width:'100%',position:'relative'},
+  sidebar:{width:'200px',backgroundColor:'#0d0d0d',borderRight:'1px solid #1a1a1a',display:'flex',flexDirection:'column',justifyContent:'space-between',flexShrink:0,padding:'16px 0'},
+  sidebarTop:{padding:'0 12px'},
+  sidebarBottom:{padding:'0 12px'},
+  sidebarLogo:{display:'flex',alignItems:'center',gap:'8px',padding:'4px 8px',marginBottom:'20px'},
+  logoText:{fontSize:'18px',fontWeight:'700',color:'#6C5CE7',letterSpacing:'-0.5px'},
+  workspaceSelector:{display:'flex',alignItems:'center',gap:'8px',padding:'8px',borderRadius:'8px',backgroundColor:'#1a1a1a',marginBottom:'20px',cursor:'pointer',fontSize:'13px'},
+  workspaceAvatar:{width:'24px',height:'24px',borderRadius:'6px',backgroundColor:'#6C5CE7',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'12px',fontWeight:'600',flexShrink:0},
+  workspaceName:{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:'#ccc'},
+  workspaceChevron:{color:'#666',fontSize:'10px'},
+  nav:{display:'flex',flexDirection:'column',gap:'2px'},
+  navItem:{display:'flex',alignItems:'center',gap:'10px',padding:'10px 12px',borderRadius:'8px',cursor:'pointer',fontSize:'14px',color:'#999',transition:'all 0.15s'},
+  navItemActive:{backgroundColor:'#1a1a1a',color:'#fff'},
+  navIcon:{fontSize:'16px'},
+  upgradeBtn:{display:'flex',alignItems:'center',gap:'6px',padding:'10px 12px',borderRadius:'20px',background:'linear-gradient(135deg,#1a1a2e,#16213e)',border:'1px solid #2a2a4a',fontSize:'12px',color:'#ccc',cursor:'pointer'},
+  upgradeBadge:{marginLeft:'auto',fontSize:'11px',color:'#6C5CE7',fontWeight:'600'},
+  topBar:{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 24px',borderBottom:'1px solid #1a1a1a',backgroundColor:'#0d0d0d',flexShrink:0},
+  topBarLeft:{display:'flex',alignItems:'center',gap:'12px'},
+  topBarTitle:{fontSize:'16px',fontWeight:'600',color:'#fff'},
+  topBarSubtitle:{fontSize:'13px',color:'#666'},
+  topBarRight:{display:'flex',alignItems:'center',gap:'12px'},
+  topBarBtn:{background:'none',border:'none',color:'#999',fontSize:'13px',cursor:'pointer',padding:'6px 10px'},
+  topBarCredits:{display:'flex',alignItems:'center',gap:'6px',padding:'6px 14px',borderRadius:'20px',background:'linear-gradient(135deg,#1a1a2e,#16213e)',border:'1px solid #2a2a4a',fontSize:'12px',color:'#ccc'},
+  topBarUpgrade:{color:'#6C5CE7',fontWeight:'600',fontSize:'11px',marginLeft:'4px'},
+  topBarAvatar:{width:'32px',height:'32px',borderRadius:'50%',backgroundColor:'#333',color:'#ccc',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'13px',fontWeight:'600'},
+  mainArea:{flex:1,display:'flex',flexDirection:'column',overflow:'hidden'},
+  homeContent:{flex:1,overflow:'auto',padding:'32px'},
+  homeHeading:{fontSize:'20px',fontWeight:'600',color:'#999',textTransform:'uppercase',letterSpacing:'1px',marginBottom:'24px'},
+  heroCards:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:'16px',marginBottom:'40px'},
+  heroCard:{backgroundColor:'#141414',borderRadius:'12px',overflow:'hidden',cursor:'pointer',border:'1px solid #1a1a1a',position:'relative'},
+  heroCardPreview:{height:'140px',background:'linear-gradient(135deg,#0f0f1a,#1a1a2e)',display:'flex',alignItems:'center',justifyContent:'center'},
+  nodeCanvas:{display:'flex',alignItems:'center',gap:'4px'},
+  nodeDot:{width:'10px',height:'10px',borderRadius:'50%',backgroundColor:'#6C5CE7'},
+  nodeLineH:{width:'30px',height:'2px',backgroundColor:'#444'},
+  auroraTag:{position:'absolute',top:'8px',left:'8px',fontSize:'9px',fontWeight:'700',color:'#f0a500',backgroundColor:'rgba(240,165,0,0.15)',padding:'2px 8px',borderRadius:'4px',letterSpacing:'0.5px',zIndex:1},
+  heroCardTitle:{fontSize:'18px',fontWeight:'700',color:'#fff',padding:'12px 16px 4px',margin:0},
+  heroCardDesc:{fontSize:'13px',color:'#666',padding:'0 16px 16px',margin:0},
+  sectionHeader:{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'16px'},
+  sectionTitle:{fontSize:'14px',fontWeight:'600',color:'#999',textTransform:'uppercase',letterSpacing:'1px',margin:0},
+  sectionSubtitle:{fontSize:'13px',color:'#666',marginTop:'-8px',marginBottom:'16px'},
+  seeAll:{fontSize:'13px',color:'#6C5CE7',cursor:'pointer'},
+  toolGrid:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:'12px',marginBottom:'32px'},
+  toolCard:{display:'flex',alignItems:'center',gap:'12px',padding:'16px',backgroundColor:'#141414',borderRadius:'10px',border:'1px solid #1a1a1a',cursor:'pointer'},
+  toolIcon:{fontSize:'24px',flexShrink:0},
+  toolName:{fontSize:'14px',fontWeight:'600',color:'#e0e0e0',marginBottom:'2px'},
+  toolDesc:{fontSize:'12px',color:'#666'},
+  templateScroll:{display:'flex',gap:'16px',overflowX:'auto',paddingBottom:'8px',marginBottom:'32px'},
+  templateThumb:{minWidth:'180px',cursor:'pointer',flexShrink:0},
+  templatePreview:{height:'120px',backgroundColor:'#1a1a2e',borderRadius:'10px',marginBottom:'8px',border:'1px solid #252535'},
+  templateLabel:{fontSize:'13px',fontWeight:'600',color:'#e0e0e0'},
+  templateSubLabel:{fontSize:'11px',color:'#666',marginTop:'2px'},
+  tagRow:{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'16px'},
+  tag:{padding:'6px 14px',borderRadius:'20px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',fontSize:'12px',color:'#ccc',cursor:'pointer'},
+  ugcGrid:{display:'grid',gridTemplateColumns:'repeat(6,1fr)',gap:'12px',marginBottom:'40px'},
+  ugcCard:{borderRadius:'10px',overflow:'hidden',border:'1px solid #1a1a1a',cursor:'pointer'},
+  ugcPreview:{height:'160px',backgroundColor:'#1a1a2e'},
+  ugcFooter:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 10px',backgroundColor:'#141414',fontSize:'12px'},
+  ugcCredits:{color:'#999'},
+  recreateBtn:{color:'#6C5CE7',cursor:'pointer',fontWeight:'500',fontSize:'12px'},
+  surveyFullPage:{width:'100%',height:'100%',backgroundColor:'#0d0d0d',display:'flex',alignItems:'center',justifyContent:'center',overflow:'auto'},
+  surveyCard:{maxWidth:'480px',width:'100%',padding:'40px 32px',backgroundColor:'#141414',borderRadius:'16px',border:'1px solid #1a1a1a'},
+  surveyLogo:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'24px'},
+  surveyTitle:{fontSize:'24px',fontWeight:'700',color:'#fff',margin:'0 0 8px 0'},
+  surveySubtitle:{fontSize:'14px',color:'#666',margin:'0 0 32px 0'},
+  questionBlock:{marginBottom:'28px'},
+  questionLabel:{display:'block',fontSize:'14px',fontWeight:'600',color:'#ccc',marginBottom:'10px'},
+  optionGrid:{display:'flex',flexDirection:'column',gap:'8px'},
+  optionBtn:{padding:'12px 16px',fontSize:'14px',fontWeight:'500',color:'#ccc',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'10px',cursor:'pointer',textAlign:'left',transition:'all 0.15s'},
+  optionBtnSelected:{backgroundColor:'rgba(108,92,231,0.15)',borderColor:'#6C5CE7',color:'#a78bfa'},
+  primaryBtn:{width:'100%',padding:'14px',fontSize:'15px',fontWeight:'600',color:'#fff',backgroundColor:'#6C5CE7',border:'none',borderRadius:'10px',cursor:'pointer',marginTop:'8px'},
+  primaryBtnDisabled:{opacity:0.4,cursor:'not-allowed'},
+  skipBtn:{width:'100%',padding:'12px',fontSize:'14px',color:'#666',backgroundColor:'transparent',border:'none',cursor:'pointer',marginTop:'8px'},
+  videoAdPage:{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'40px'},
+  videoAdHeading:{fontSize:'28px',fontWeight:'600',color:'#e0e0e0',textAlign:'center',marginBottom:'12px'},
+  purpleText:{color:'#6C5CE7'},
+  supportedText:{fontSize:'13px',color:'#666',marginBottom:'12px'},
+  platformIcons:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'24px'},
+  platformIcon:{width:'28px',height:'28px',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'12px',fontWeight:'700',color:'#fff'},
+  urlInputRow:{width:'100%',maxWidth:'560px',position:'relative',marginBottom:'16px'},
+  urlInput:{width:'100%',padding:'14px 120px 14px 16px',fontSize:'14px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'10px',color:'#e0e0e0',outline:'none',boxSizing:'border-box'},
+  tryLinks:{position:'absolute',right:'16px',top:'50%',transform:'translateY(-50%)',fontSize:'13px',color:'#6C5CE7',cursor:'pointer'},
+  videoAdButtons:{display:'flex',gap:'12px',width:'100%',maxWidth:'560px',marginBottom:'16px'},
+  secondaryBtn:{flex:1,padding:'14px',fontSize:'14px',fontWeight:'600',color:'#ccc',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'10px',cursor:'pointer'},
+  analyzeBtn:{flex:1,padding:'14px',fontSize:'14px',fontWeight:'600',color:'#fff',backgroundColor:'#6C5CE7',border:'none',borderRadius:'10px',cursor:'pointer'},
+  // Chat + Canvas layout (30/70 split)
+  chatCanvas:{flex:1,display:'flex',overflow:'hidden'},
+  chatPanel:{width:'340px',display:'flex',flexDirection:'column',borderRight:'1px solid #1a1a1a',flexShrink:0},
+  chatMsgs:{flex:1,padding:'16px',overflowY:'auto'},
+  msgRow:{display:'flex',alignItems:'flex-start',gap:'8px',marginBottom:'16px'},
+  msgRowUser:{flexDirection:'row-reverse'},
+  aiAvatarIcon:{width:'28px',height:'28px',borderRadius:'50%',backgroundColor:'#1a1a2e',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0},
+  chatBubble:{maxWidth:'85%',padding:'10px 14px',borderRadius:'12px',backgroundColor:'#1a1a1a',fontSize:'13px',lineHeight:'1.5',color:'#e0e0e0'},
+  chatBubbleUser:{backgroundColor:'#6C5CE7',color:'#fff'},
+  loadingDots:{display:'flex',gap:'4px',padding:'10px 14px',backgroundColor:'#1a1a1a',borderRadius:'12px',color:'#666',fontSize:'10px'},
+  chatInputArea:{padding:'12px 16px',borderTop:'1px solid #1a1a1a'},
+  chatInputRow:{display:'flex',gap:'8px'},
+  chatInput:{flex:1,padding:'10px 14px',fontSize:'13px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'10px',color:'#e0e0e0',outline:'none'},
+  sendBtn:{padding:'10px 14px',backgroundColor:'#6C5CE7',border:'none',borderRadius:'10px',color:'#fff',cursor:'pointer',fontSize:'13px'},
+  // Canvas panel (takes remaining space ~70%)
+  canvasPanel:{flex:1,display:'flex',flexDirection:'column',backgroundColor:'#0a0a0a',overflow:'hidden'},
+  canvasHeader:{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 24px',borderBottom:'1px solid #1a1a1a'},
+  canvasTitle:{fontSize:'16px',fontWeight:'600',color:'#e0e0e0',margin:0},
+  canvasCount:{fontSize:'12px',color:'#666',backgroundColor:'#1a1a1a',padding:'4px 10px',borderRadius:'10px'},
+  canvasBody:{flex:1,padding:'24px',overflowY:'auto'},
+  emptyCanvas:{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',height:'100%',color:'#444'},
+  // Version-aware canvas
+  canvasVersionLayout:{display:'flex',flexDirection:'column',gap:'24px'},
+  activePreview:{backgroundColor:'#141414',borderRadius:'12px',border:'1px solid #1a1a1a',overflow:'hidden'},
+  activePreviewLabel:{display:'flex',alignItems:'center',gap:'8px',padding:'12px 16px',borderBottom:'1px solid #1a1a1a'},
+  activePreviewThumb:{aspectRatio:'16/9',backgroundColor:'#1a1a2e',display:'flex',alignItems:'center',justifyContent:'center',maxHeight:'320px'},
+  activePreviewFooter:{display:'flex',justifyContent:'space-between',padding:'10px 16px'},
+  activePreviewMeta:{fontSize:'12px',color:'#888'},
+  versionBadge:{fontSize:'12px',fontWeight:'700',color:'#6C5CE7',backgroundColor:'rgba(108,92,231,0.15)',padding:'2px 8px',borderRadius:'4px'},
+  versionNote:{fontSize:'11px',color:'#f0a500',backgroundColor:'rgba(240,165,0,0.1)',padding:'2px 6px',borderRadius:'3px'},
+  renderedBadge:{fontSize:'10px',fontWeight:'700',color:'#4ade80',backgroundColor:'rgba(74,222,128,0.15)',padding:'2px 8px',borderRadius:'4px',marginLeft:'auto'},
+  playBtnLarge:{width:'56px',height:'56px',borderRadius:'50%',backgroundColor:'rgba(108,92,231,0.8)',display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'20px',cursor:'pointer'},
+  versionHistorySection:{},
+  versionHistoryLabel:{fontSize:'13px',fontWeight:'600',color:'#888',textTransform:'uppercase',letterSpacing:'0.5px',marginBottom:'12px'},
+  versionHistoryGrid:{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:'12px'},
+  versionCard:{backgroundColor:'#141414',borderRadius:'10px',border:'1px solid #1a1a1a',overflow:'hidden',cursor:'pointer'},
+  versionCardThumb:{aspectRatio:'16/9',backgroundColor:'#1a1a2e',display:'flex',alignItems:'center',justifyContent:'center'},
+  playBtnSmall:{width:'32px',height:'32px',borderRadius:'50%',backgroundColor:'rgba(255,255,255,0.15)',display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'12px'},
+  versionCardInfo:{display:'flex',alignItems:'center',gap:'6px',padding:'8px 10px',flexWrap:'wrap'},
+  versionBadgeSmall:{fontSize:'10px',fontWeight:'700',color:'#6C5CE7',backgroundColor:'rgba(108,92,231,0.15)',padding:'1px 6px',borderRadius:'3px'},
+  // Inline step forms
+  inlineFormCard:{backgroundColor:'#141414',border:'1px solid #252535',borderRadius:'12px',overflow:'hidden',maxWidth:'280px'},
+  inlineFormHeader:{display:'flex',alignItems:'center',gap:'8px',padding:'10px 14px',borderBottom:'1px solid #1a1a1a',backgroundColor:'#0f0f1a'},
+  inlineFormStep:{fontSize:'11px',fontWeight:'600',color:'#6C5CE7'},
+  inlineFormTitle:{fontSize:'13px',fontWeight:'600',color:'#e0e0e0'},
+  inlineFormBody:{padding:'12px 14px'},
+  inlineFormField:{marginBottom:'12px'},
+  inlineFieldLabel:{display:'block',fontSize:'11px',fontWeight:'600',color:'#999',marginBottom:'6px'},
+  optionalTag:{fontSize:'9px',color:'#555',fontWeight:'400',marginLeft:'4px'},
+  inlineTextarea:{width:'100%',padding:'8px 10px',fontSize:'12px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',color:'#e0e0e0',outline:'none',resize:'none',fontFamily:'inherit',boxSizing:'border-box'},
+  inlineInput:{width:'100%',padding:'8px 10px',fontSize:'12px',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',color:'#e0e0e0',outline:'none',boxSizing:'border-box'},
+  inlineRadioRow:{display:'flex',gap:'6px',flexWrap:'wrap'},
+  inlineRadioBtn:{padding:'6px 12px',fontSize:'11px',fontWeight:'500',color:'#999',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',cursor:'pointer'},
+  inlineRadioBtnActive:{backgroundColor:'rgba(108,92,231,0.15)',borderColor:'#6C5CE7',color:'#a78bfa'},
+  inlineFormActions:{display:'flex',gap:'8px',marginTop:'12px'},
+  inlineDefaultBtn:{flex:1,padding:'8px',fontSize:'11px',fontWeight:'500',color:'#888',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',cursor:'pointer'},
+  inlineNextBtn:{flex:1,padding:'8px',fontSize:'11px',fontWeight:'600',color:'#fff',backgroundColor:'#6C5CE7',border:'none',borderRadius:'6px',cursor:'pointer'},
+  // Product card inline
+  productCardInline:{backgroundColor:'#141414',border:'1px solid #252535',borderRadius:'12px',overflow:'hidden',padding:'12px 14px',maxWidth:'280px'},
+  productCardHeader:{display:'flex',gap:'10px',alignItems:'center',marginBottom:'8px',marginTop:'8px'},
+  productThumb:{width:'40px',height:'40px',borderRadius:'8px',backgroundColor:'#1a1a2e',flexShrink:0},
+  productName:{fontSize:'13px',fontWeight:'600',color:'#e0e0e0'},
+  productCategory:{fontSize:'11px',color:'#666'},
+  productDesc:{fontSize:'11px',color:'#999',lineHeight:'1.4',margin:'0 0 8px 0'},
+  productUsps:{display:'flex',gap:'4px',flexWrap:'wrap'},
+  uspTag:{fontSize:'10px',padding:'3px 8px',borderRadius:'4px',backgroundColor:'rgba(108,92,231,0.1)',color:'#a78bfa',border:'1px solid rgba(108,92,231,0.2)'},
+  // Post-gen actions
+  postGenCard:{backgroundColor:'#141414',border:'1px solid #252535',borderRadius:'12px',padding:'12px 14px',maxWidth:'280px'},
+  postGenLabel:{fontSize:'12px',fontWeight:'600',color:'#999',marginBottom:'8px'},
+  postGenBtns:{display:'flex',flexDirection:'column',gap:'6px'},
+  postGenBtn:{padding:'8px 12px',fontSize:'11px',fontWeight:'500',color:'#ccc',backgroundColor:'#1a1a1a',border:'1px solid #2a2a2a',borderRadius:'6px',cursor:'pointer',textAlign:'left'},
+  // Progress bar
+  progressContainer:{marginBottom:'8px'},
+  progressHeader:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'6px'},
+  progressLabel:{fontSize:'10px',fontWeight:'600',color:'#6C5CE7'},
+  progressTitle:{fontSize:'10px',color:'#888'},
+  progressTrack:{height:'3px',backgroundColor:'#1a1a1a',borderRadius:'2px',marginBottom:'6px'},
+  progressFill:{height:'100%',backgroundColor:'#6C5CE7',borderRadius:'2px',transition:'width 0.3s ease'},
+  progressDots:{display:'flex',justifyContent:'space-between'},
+  progressDot:{width:'18px',height:'18px',borderRadius:'50%',backgroundColor:'#1a1a1a',border:'1px solid #333',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'8px',color:'#666'},
+  progressDotFilled:{backgroundColor:'#6C5CE7',borderColor:'#6C5CE7',color:'#fff'},
+  // Interactive canvas
+  interactiveCanvas:{position:'relative',width:'100%',height:'100%',backgroundImage:'radial-gradient(circle, #1a1a1a 1px, transparent 1px)',backgroundSize:'24px 24px',backgroundColor:'#0a0a0a',overflow:'hidden'},
+  floatingToolbar:{position:'absolute',bottom:'20px',left:'50%',transform:'translateX(-50%)',display:'flex',gap:'4px',padding:'6px 8px',backgroundColor:'#1a1a2e',border:'1px solid #333',borderRadius:'10px',zIndex:20,boxShadow:'0 4px 16px rgba(0,0,0,0.4)'},
+  toolbarBtn:{width:'36px',height:'36px',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'16px',color:'#999',backgroundColor:'transparent',border:'1px solid transparent',borderRadius:'8px',cursor:'pointer'},
+  toolbarBtnActive:{backgroundColor:'rgba(108,92,231,0.2)',borderColor:'#6C5CE7',color:'#a78bfa'},
+  // Tour overlay
+  tourOverlay:{position:'fixed',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.75)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center'},
+  tourContent:{zIndex:1001,position:'relative'},
+  tourCard:{backgroundColor:'#1a1a2e',border:'1px solid #333',borderRadius:'16px',padding:'28px 32px',maxWidth:'420px',width:'100%',textAlign:'center'},
+  tourStepIndicator:{display:'flex',justifyContent:'center',gap:'6px',marginBottom:'16px'},
+  tourDot:{width:'8px',height:'8px',borderRadius:'50%',backgroundColor:'#333'},
+  tourDotActive:{backgroundColor:'#6C5CE7'},
+  tourDotDone:{backgroundColor:'#4a3db3'},
+  tourTitle:{fontSize:'20px',fontWeight:'700',color:'#fff',margin:'0 0 8px 0'},
+  tourDesc:{fontSize:'14px',color:'#999',lineHeight:'1.5',margin:'0 0 24px 0'},
+  tourActions:{display:'flex',gap:'12px',justifyContent:'center'},
+  tourSkipBtn:{padding:'10px 20px',fontSize:'13px',color:'#666',backgroundColor:'transparent',border:'1px solid #333',borderRadius:'8px',cursor:'pointer'},
+  tourNextBtn:{padding:'10px 24px',fontSize:'13px',fontWeight:'600',color:'#fff',backgroundColor:'#6C5CE7',border:'none',borderRadius:'8px',cursor:'pointer'},
+  tourStepCount:{fontSize:'11px',color:'#555',marginTop:'16px'},
+  tourSpotlight:{position:'absolute',border:'2px solid #6C5CE7',borderRadius:'12px',boxShadow:'0 0 0 9999px rgba(0,0,0,0.65), 0 0 20px rgba(108,92,231,0.3)',pointerEvents:'none'},
+};
+
+const sheet = document.createElement('style');
+sheet.textContent = `
+  @keyframes spin { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
+  @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+  .dot { animation: pulse 1s infinite; }
+  ::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-track{background:transparent} ::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+`;
+document.head.appendChild(sheet);
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(CreatifyOnboarding));
+  </script>
+</body>
+</html>
